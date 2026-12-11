@@ -30,6 +30,7 @@ struct side_options {
     std::string device;
     int max_length = 0;   // 0 = take the profile config's max_length, else 4096.
     bool shared_prefix = false;  // official: batch the request's questions into one decode
+    bool allow_multi_slot = false;  // lingdt: opt in to the experimental multi-slot path
     flash_attn_mode flash_attn = flash_attn_mode::automatic;
 };
 

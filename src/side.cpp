@@ -136,7 +136,8 @@ side_engine::side_engine(const side_options & options) : p(std::make_unique<impl
     } else if (p->kind == model_profile::lingdt) {
         if (options.head.empty())
             throw std::runtime_error("LingDT requires --head <decision_head.safetensors>");
-        p->handler = side::make_lingdt_profile(*p->backend, config, options.head);
+        p->handler = side::make_lingdt_profile(*p->backend, config, options.head,
+                                               options.allow_multi_slot);
     } else if (p->kind == model_profile::kev) {
         if (options.head.empty()) throw std::runtime_error("Kev requires --head");
         p->handler = side::make_kev_profile(*p->backend, config, options.head);

@@ -260,7 +260,7 @@ when it is used).
 | --- | --- | --- | --- | --- |
 | `official` | official llama.cpp decision GGUFs (`lev`, `kev`, `nimble`, ...) | prompt from the GGUF `systemone` template, readout by `<arch>.decision.type` | official llama.cpp | official GGUFs |
 | `jad` | [JAD-S1-7B-A1B-v0.5](https://huggingface.co/DreamBlooms/JAD-S1-7B-A1B-v0.5) | LM head restricted to the option letters at a single mask slot in the assistant turn (LLaDA-MoE masked diffusion) | LoRA merged | [7b-A1b(v0.5)](https://huggingface.co/DreamBlooms/JAD-S1-7B-A1B-v0.5-GGUF) |
-| `lingdt` | [LingDT-Decision-Fast-1.0](https://huggingface.co/antdigital-ai/LingDT-Decision-Fast-1.0) | pointer head for `choice` / `noul` / `score`, optional query-conditioned BIO span head for `slot` (BailingMoeV3) | full fine-tune + float32 decision and span heads | [GGUF](https://huggingface.co/DreamBlooms/LingDT-Decision-Fast-1.0-GGUF) |
+| `lingdt` | [LingDT-Decision-Fast-1.0](https://huggingface.co/antdigital-ai/LingDT-Decision-Fast-1.0) | pointer head for `choice` / `noul` / `score`, optional query-conditioned BIO span head for single-slot `slot` (multi-slot is opt-in; BailingMoeV3) | full fine-tune + float32 decision and span heads | [GGUF](https://huggingface.co/DreamBlooms/LingDT-Decision-Fast-1.0-GGUF) |
 | `decider` | [decider-0.8b](https://huggingface.co/Mapika/decider-0.8b), [decider-2b](https://huggingface.co/Mapika/decider-2b) | LM head restricted to the option letters at an `Answer: (` slot | full fine-tune | [0.8b](https://huggingface.co/DreamBlooms/decider-0.8b-GGUF), [2b](https://huggingface.co/DreamBlooms/decider-2b-GGUF) |
 | `tev1` | [Tev1-0.8B-experimental](https://huggingface.co/togethercomputer/Tev1-0.8B-experimental) | LM head restricted to the option letters after the chat decision prompt | full fine-tune | [0.8b](https://huggingface.co/DreamBlooms/Tev1-0.8B-experimental-GGUF) |
 | `jet` | [jet](https://huggingface.co/michaljach/jet) | LM head restricted to the option labels after the chat decision prompt, one temperature per question type | full fine-tune | [4b](https://huggingface.co/DreamBlooms/jet-GGUF) |
@@ -321,29 +321,33 @@ build/dohnuts-cli --model work/side/lingdt-fast-1.0-q8_0.gguf \
   --head work/side/decision_head.safetensors --profile lingdt --metadata work/side/lingdt.json
 ```
 
-A `slot` question names the fields to locate in `content`. `start`/`end` are
+A `slot` question names the field to locate in `content`. `start`/`end` are
 token offsets in the content window; `text` is the source span:
 
 ```json
 {"state":"The meeting is on Friday in Paris.",
  "questions":{"extract":{"type":"slot",
    "content":"The meeting is on Friday in Paris.",
-   "slots":{"date":"","city":""}}}}
+   "slots":{"date":""}}}}
 ```
 
 ```json
 {"model":"lingdt",
  "answers":{"extract":{"type":"slot","confidence":1.0,
-   "slots":{"date":[{"start":4,"end":5,"text":"Friday"}],
-            "city":[{"start":6,"end":7,"text":"Paris"}]}}},
+   "slots":{"date":[{"start":4,"end":5,"text":"Friday"}]}}},
  "usage":{"input_tokens":27,"images":0}}
 ```
 
 `slots` also accepts `(name, description)` pairs and objects with `slot` /
 `slot_desc`, and `history` / `question` may be supplied as in the upstream
-protocol. The span head is experimental on the upstream side; multi-field
-requests can return extra spans and quantized builds may differ on borderline
-tokens, so validate on representative inputs.
+protocol.
+
+One field per request is the default and the reliable path. Multi-field requests
+are experimental, so they are disabled unless `--allow-multi-slot` is passed.
+Even then the span head often returns extra spans: a field may absorb another
+field's entity (for example `person` and `location` both becoming
+`["Alex", "Shanghai"]`), so prefer one request per field and validate the
+outputs. Quantized builds may also differ on borderline tokens.
 
 The same flags run the larger sizes; only the GGUF, head, and config paths change.
 

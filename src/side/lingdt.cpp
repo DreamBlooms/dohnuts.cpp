@@ -130,8 +130,8 @@ std::string option_text(const std::string & name, const json & desc) {
 class lingdt_profile final : public profile {
 public:
     lingdt_profile(runner & backend, const json & config,
-                   const std::filesystem::path & head_path)
-        : back(backend) {
+                   const std::filesystem::path & head_path, bool allow_multi)
+        : back(backend), allow_multi_slot(allow_multi) {
         // --head may name the decision_head.safetensors file, the head directory,
         // or decision_head.json. The metadata falls back to --metadata.
         std::filesystem::path weights_path, meta_path;
@@ -359,6 +359,10 @@ private:
         }
         if (slots.empty())
             throw std::invalid_argument("slot question requires a non-empty slots list");
+        if (slots.size() > 1 && !allow_multi_slot)
+            throw std::invalid_argument(
+                "multi-slot extraction is experimental and disabled by default; "
+                "request one slot at a time, or pass --allow-multi-slot to enable it");
 
         planned_row row;
         row.tag = id;
@@ -517,6 +521,7 @@ private:
     int id_option = -1, id_option_close = -1, id_single_decide = -1;
     int id_ctx = -1, id_q_open = -1, id_q_close = -1, id_s_open = -1, id_s_close = -1;
     int id_c_open = -1, id_c_close = -1, id_br_open = -1, id_slot_decide = -1;
+    bool allow_multi_slot = false;
     mutable std::map<std::string, json> slot_answers;
     mutable std::map<std::string, std::vector<std::string>> slot_names;
 };
@@ -524,8 +529,9 @@ private:
 } // namespace
 
 std::unique_ptr<profile> make_lingdt_profile(runner & backend, const json & config,
-                                             const std::filesystem::path & head_path) {
-    return std::make_unique<lingdt_profile>(backend, config, head_path);
+                                             const std::filesystem::path & head_path,
+                                             bool allow_multi_slot) {
+    return std::make_unique<lingdt_profile>(backend, config, head_path, allow_multi_slot);
 }
 
 } // namespace dohnuts::side

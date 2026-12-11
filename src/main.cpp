@@ -41,6 +41,7 @@ struct options {
     size_t max_questions = 8;
     bool batching = true;
     bool shared_prefix = false;
+    bool allow_multi_slot = false;
     bool raw = false;
     dohnuts::flash_attn_mode flash_attn = dohnuts::flash_attn_mode::automatic;
     bool list_devices = false;
@@ -65,6 +66,7 @@ void usage() {
                  "[--gpu-layers N] [--device NAME[,NAME]] [--threads N] "
                  "[--n-batch N] [--ctx N] "
                  "[--flash-attn[=true|false|auto]] "
+                 "[--allow-multi-slot] "
                  "[--server --host H --port P --api-key K --cors-origin ORIGIN "
                  "--max-questions N --no-batching | --input requests.jsonl [--raw]]\n"
                  "       dohnuts-cli --list-devices\n"
@@ -78,6 +80,8 @@ void usage() {
                  "metadata from an official llama.cpp decision GGUF; --metadata is optional there.\n"
                  "Note: the kev profile is deprecated - official llama.cpp ships KEV now, "
                  "prefer --profile official with an official kev GGUF.\n"
+                 "lingdt slot questions default to one field per request; --allow-multi-slot "
+                 "enables the experimental multi-field path (extra spans are common).\n"
                  "--shared-prefix, aka --batch-branches (side profiles, off by default) batches "
                  "a request's rows into one multi-sequence decode; faster on long shared states, "
                  "but on hybrid backbones the probabilities are not bit-identical (options are "
@@ -114,6 +118,7 @@ int main(int argc, char ** argv) {
             else if (arg == "--max-questions") opts.max_questions = std::stoul(next());
             else if (arg == "--no-batching") opts.batching = false;
             else if (arg == "--shared-prefix" || arg == "--batch-branches") opts.shared_prefix = true;
+            else if (arg == "--allow-multi-slot") opts.allow_multi_slot = true;
             else if (arg == "--flash-attn") opts.flash_attn = dohnuts::flash_attn_mode::enabled;
             else if (arg.rfind("--flash-attn=", 0) == 0) {
                 const std::string value = arg.substr(std::strlen("--flash-attn="));
@@ -187,6 +192,7 @@ int main(int argc, char ** argv) {
             side_opts.gpu_layers = opts.gpu_layers;
             side_opts.device = opts.device;
             side_opts.shared_prefix = opts.shared_prefix;
+            side_opts.allow_multi_slot = opts.allow_multi_slot;
             side_opts.flash_attn = opts.flash_attn;
             auto eng = std::make_shared<dohnuts::side_engine>(side_opts);
             http.backend = eng->backend_name() + " on " + eng->device_name();
