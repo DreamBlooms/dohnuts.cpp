@@ -276,13 +276,15 @@ Pass the matching model config as `--metadata`; the file names its own profile
 flag is needed.
 
 `--profile` overrides the file, and `dohnuts` is the default. `kev` and
-`neohorsejev` additionally need `--head`. `lingdt` needs `--head` to point at
+`neohorsejev` additionally need `--head`. 
+
+`lingdt` needs `--head` to point at
 `decision_head.safetensors`; a sibling `decision_head.json` is read when present,
 otherwise the `--metadata` config supplies the head sizes. 
-
 Put `span_head.safetensors` next to the decision head to enable `slot` extraction;
-without it `slot` requests fail with a clear error. The `official` profile needs no
-config file: a GGUF that carries the decision metadata is detected and run
+without it `slot` requests fail with a clear error. 
+
+The `official` profile needs no config file: a GGUF that carries the decision metadata is detected and run
 automatically (use `--profile official` to force it).
 
 ```sh
