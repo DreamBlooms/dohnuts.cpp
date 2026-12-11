@@ -54,7 +54,7 @@ struct official_engine::impl {
             p.positions.push_back((int32_t) tokens_of(task.tokens).size() - 1);
             return p;
         }
-        if (!d.order.empty()) {
+        if (!d.span.empty()) {
             throw std::runtime_error("official: joint decision heads are not supported yet");
         }
         if (d.pointer >= 0) p.positions.push_back(d.pointer);
@@ -100,7 +100,7 @@ struct official_engine::impl {
             return scores;
         }
 
-        if (!decision.order.empty()) {
+        if (!decision.span.empty()) {
             throw std::runtime_error("official: joint decision heads are not supported yet");
         }
 
@@ -160,7 +160,7 @@ struct official_engine::impl {
             const common_json body = common_json::parse(request.dump());
             std::vector<raw_buffer> files;
             const common_json state = ctx.parse_state(body, files);
-            const std::vector<server_decision_question> questions = ctx.parse_questions(body);
+            const std::vector<server_decision_question> questions = ctx.parse_questions(body, false);
 
             // Fill every variant first. With --shared-prefix the common prompt
             // prefix is evaluated once in a single batch (like
