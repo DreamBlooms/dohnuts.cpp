@@ -237,6 +237,7 @@ CLI 还可运行 `decider`、`thisthat`、`kev`、`tev1`、`jet`、`jpt`、`neoh
 | --- | --- | --- | --- | --- |
 | `official` | 官方 llama.cpp 决策 GGUF（`lev`、`kev`、`nimble` 等） | 提示来自 GGUF 的 `systemone` 模板，读出由 `<arch>.decision.type` 决定 | 官方 llama.cpp | 官方 GGUF |
 | `jad` | [JAD-S1-7B-A1B-v0.5](https://huggingface.co/DreamBlooms/JAD-S1-7B-A1B-v0.5) | 在助手轮的单个 mask 槽位把 LM head 限制到选项字母（LLaDA-MoE 掩码扩散） | LoRA 合并 | [7b-A1b(v0.5)](https://huggingface.co/DreamBlooms/JAD-S1-7B-A1B-v0.5-GGUF) |
+| `lingdt` | [LingDT-Decision-Fast-1.0](https://huggingface.co/antdigital-ai/LingDT-Decision-Fast-1.0) | `choice` / `noul` / `score` 使用 pointer head，单槽位 `slot` 使用可选的查询条件化 BIO span head（多槽位需显式开启；BailingMoeV3） | 全量微调 + float32 决策头与 span 头 | [GGUF](https://huggingface.co/DreamBlooms/LingDT-Decision-Fast-1.0-GGUF) |
 | `decider` | [decider-0.8b](https://huggingface.co/Mapika/decider-0.8b)、[decider-2b](https://huggingface.co/Mapika/decider-2b) | 在 `Answer: (` 槽位将 LM head 限制到选项字母 | 全量微调 | [0.8b](https://huggingface.co/DreamBlooms/decider-0.8b-GGUF)、[2b](https://huggingface.co/DreamBlooms/decider-2b-GGUF) |
 | `tev1` | [Tev1-0.8B-experimental](https://huggingface.co/togethercomputer/Tev1-0.8B-experimental) | 在 chat 决策提示后把 LM head 限制到选项字母 | 全量微调 | [0.8b](https://huggingface.co/DreamBlooms/Tev1-0.8B-experimental-GGUF) |
 | `jet` | [jet](https://huggingface.co/michaljach/jet) | 在 chat 决策提示后把 LM head 限制到选项标签，按题型各用一个温度 | 全量微调 | [4b](https://huggingface.co/DreamBlooms/jet-GGUF) |
@@ -248,8 +249,11 @@ CLI 还可运行 `decider`、`thisthat`、`kev`、`tev1`、`jet`、`jpt`、`neoh
 传入对应模型的配置文件作为 `--metadata` 即可；配置文件自身声明了 profile
 （`"profile": "decider"`、`"profile": "thisthat"`、`"profile": "kev"`、
 `"profile": "tev1"`、`"profile": "jet"`、`"profile": "jpt"`、
-`"profile": "neohorsejev"` 或 `"profile": "jad"`），无需额外开关。`--profile` 可覆盖文件中的声明，默认值为
-`dohnuts`。`kev` 与 `neohorsejev` 还需额外传入 `--head`。`official` 无需配置文件：
+`"profile": "neohorsejev"`、`"profile": "jad"` 或 `"profile": "lingdt"`），无需额外开关。`--profile` 可覆盖文件中的声明，默认值为
+`dohnuts`。`kev`、`neohorsejev` 与 `lingdt` 还需额外传入 `--head`。`lingdt` 的 `--head`
+指向 `decision_head.safetensors`；同级存在 `decision_head.json` 时会读取，否则由
+`--metadata` 配置提供头尺寸。将 `span_head.safetensors` 放在决策头旁边即可启用 `slot`
+抽取；没有该文件时 slot 请求会给出明确错误。`official` 无需配置文件：
 带有决策元数据的 GGUF 会被自动识别并运行（可用 `--profile official` 强制指定）。
 
 ```sh
@@ -284,7 +288,36 @@ build/dohnuts-cli --model work/side/neohorsejev-4b-q8_0.gguf \
 # jad：无打分头；LLaDA-MoE 掩码扩散读出（jad.json 给出 4k 上下文）
 build/dohnuts-cli --model work/side/JAD-S1-7B-A1B-v0.5-Q8_0.gguf \
   --metadata work/side/jad.json
+
+# lingdt：pointer 头随 GGUF 一起发布；span_head.safetensors 启用 slot
+build/dohnuts-cli --model work/side/lingdt-fast-1.0-q8_0.gguf \
+  --head work/side/decision_head.safetensors --profile lingdt --metadata work/side/lingdt.json
 ```
+
+`slot` 问题用于在 `content` 中定位一个字段。`start`/`end` 是 content 窗口内的 token
+偏移，`text` 是原文片段：
+
+```json
+{"state":"The meeting is on Friday in Paris.",
+ "questions":{"extract":{"type":"slot",
+   "content":"The meeting is on Friday in Paris.",
+   "slots":{"date":""}}}}
+```
+
+```json
+{"model":"lingdt",
+ "answers":{"extract":{"type":"slot","confidence":1.0,
+   "slots":{"date":[{"start":4,"end":5,"text":"Friday"}]}}},
+ "usage":{"input_tokens":27,"images":0}}
+```
+
+`slots` 也接受 `(name, description)` 对和 `{"slot","slot_desc"}` 对象，`question` /
+`history` 沿用上游 slot 协议。
+
+默认每个请求只抽取一个字段，这是可靠的路径。多字段请求属于实验性功能，需显式传入
+`--allow-multi-slot` 才能启用；即便如此，span head 仍经常返回多余 span，例如 `person`
+与 `location` 都抽到 `["Alex","Shanghai"]`。建议每次只请求一个字段并校验输出；量化版本
+在边界 token 上也可能与 float32 参考不同。
 
 更大的尺寸使用相同的参数，仅 GGUF、打分头与配置文件的路径不同。
 
