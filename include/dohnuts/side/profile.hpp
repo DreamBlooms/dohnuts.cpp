@@ -21,6 +21,10 @@ struct planned_row {
     std::vector<int> option_rel;   // per-option hidden-state positions (kev)
     int slot_rel = -1;             // logits position (decider) or decide position (kev)
     int n_options = 0;
+    int content_begin = -1;        // lingdt slot: first token of the content window
+    int content_end = -1;          // lingdt slot: one past the content window
+    bool slot_task = false;        // lingdt: score this row with the BIO span head
+    std::string tag;               // lingdt: request question id for the span cache
     std::vector<int> letters;      // per-option label token ids (decider)
     size_t prefix = 0;             // leading state tokens, shared by rows of one request
     bool keep = false;             // reuse or checkpoint the prefix (multi-row requests)

@@ -136,6 +136,16 @@ std::vector<int32_t> runner::tokenize(const std::string & text, bool parse_speci
     return tokens;
 }
 
+std::string runner::piece(int32_t token) const {
+    std::vector<char> buffer(64);
+    int n = llama_token_to_piece(p->vocab, token, buffer.data(), (int) buffer.size(), 0, false);
+    if (n < 0) {
+        buffer.resize((size_t) -n);
+        n = llama_token_to_piece(p->vocab, token, buffer.data(), (int) buffer.size(), 0, false);
+    }
+    return n > 0 ? std::string(buffer.data(), (size_t) n) : std::string();
+}
+
 int runner::single_token(const std::string & text) const {
     const auto tokens = tokenize(text, true);
     if (tokens.size() != 1) throw std::runtime_error("Expected one token for: " + text);

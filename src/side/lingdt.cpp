@@ -95,6 +95,17 @@ struct linear {
         }
         return y;
     }
+
+    std::vector<double> apply(const std::vector<double> & h) const {
+        std::vector<double> y((size_t) out);
+        for (int d = 0; d < out; ++d) {
+            const float * row = weight.data() + (size_t) d * in;
+            double acc = bias[(size_t) d];
+            for (int i = 0; i < in; ++i) acc += (double) row[i] * h[(size_t) i];
+            y[(size_t) d] = acc;
+        }
+        return y;
+    }
 };
 
 std::string escape_markers(std::string text) {
@@ -156,9 +167,38 @@ public:
                 throw std::runtime_error("Head dimension does not match decision_head.json");
         }
 
+        // The slot head is optional: decision-only deployments need no span file.
+        const std::filesystem::path head_dir = std::filesystem::is_directory(head_path)
+            ? head_path : head_path.parent_path();
+        const std::filesystem::path span_path = head_dir / "span_head.safetensors";
+        has_span = std::filesystem::exists(span_path);
+        if (has_span) {
+            const auto span = load_safetensors(span_path);
+            span_q.load(span, "q", "span_head");
+            span_h.load(span, "h", "span_head");
+            span_out.load(span, "out", "span_head");
+            for (const linear * layer : {&span_q, &span_h}) {
+                if (layer->in != hidden || layer->out != head_dim)
+                    throw std::runtime_error("Span head size does not match the model");
+            }
+            if (span_out.out != 3 || span_out.in != head_dim)
+                throw std::runtime_error("Span head output must be [3, head_dim]");
+        }
+
         id_option = back.single_token("<jev_option>");
         id_option_close = back.single_token("</jev_option>");
         id_single_decide = back.single_token("<single_decide>");
+        if (has_span) {
+            id_ctx = back.single_token("<role>");
+            id_q_open = back.single_token("<tool_response>");
+            id_q_close = back.single_token("</tool_response>");
+            id_s_open = back.single_token("<tool_call>");
+            id_s_close = back.single_token("</tool_call>");
+            id_c_open = back.single_token("<arg_value>");
+            id_c_close = back.single_token("</arg_value>");
+            id_br_open = back.single_token("<arg_key>");
+            id_slot_decide = back.single_token("<slot_decide>");
+        }
         name = config.value("version", std::string());
         name = name.empty() ? "lingdt" : "lingdt-" + name;
     }
@@ -167,17 +207,23 @@ public:
               std::vector<planned_row> & rows,
               std::vector<planned_question> & questions) const override {
         const std::string type = question.value("type", "choice");
-        if (type == "slot" || type == "extract")
-            throw std::invalid_argument("lingdt supports choice, noul and score only");
         planned_question q;
         q.id = id;
         q.first_row = rows.size();
-        plan_choice(id, state, question, rows, q);
+        if (type == "slot" || type == "extract") {
+            if (!has_span)
+                throw std::invalid_argument(
+                    "slot questions need span_head.safetensors next to the decision head");
+            plan_slot(id, state, question, rows, q);
+        } else {
+            plan_choice(id, state, question, rows, q);
+        }
         questions.push_back(std::move(q));
     }
 
     std::vector<double> score(const planned_row & row) const override {
         back.decode(row.ids, -1, row.prefix, row.keep);
+        if (row.slot_task) return score_slot(row);
         const float * h_decide = back.embeddings_at(row.slot_rel);
         const std::vector<double> q = query.apply(h_decide);
         std::vector<double> raw((size_t) row.n_options);
@@ -188,6 +234,15 @@ public:
             raw[(size_t) j] = dot * scale / temperature;
         }
         return softmax(raw, 1.0);
+    }
+
+    json answer(const planned_question & q, const std::vector<double> & p) const override {
+        if (q.type != "slot") return json();
+        const auto it = slot_answers.find(q.id);
+        if (it == slot_answers.end()) return json();
+        json answer = it->second;
+        answer["confidence"] = rounded(entropy_confidence(p));
+        return answer;
     }
 
     json native(const planned_question & q, const std::vector<double> &,
@@ -275,13 +330,195 @@ private:
         rows.push_back(std::move(row));
     }
 
+    void plan_slot(const std::string & id, const json & state, const json & question,
+                   std::vector<planned_row> & rows, planned_question & q) const {
+        const std::string content = question.contains("content")
+            ? render(question.at("content")) : render(state);
+        const std::string text = question.contains("question")
+            ? render(question.at("question")) : std::string();
+
+        std::vector<std::pair<std::string, std::string>> slots;
+        if (question.contains("slots")) {
+            const json & list = question.at("slots");
+            if (list.is_object()) {
+                for (auto it = list.begin(); it != list.end(); ++it)
+                    slots.emplace_back(it.key(), render(it.value()));
+            } else if (list.is_array()) {
+                for (const auto & item : list) {
+                    if (item.is_string()) slots.emplace_back(item.get<std::string>(), "");
+                    else if (item.is_array() && !item.empty())
+                        slots.emplace_back(item.at(0).get<std::string>(),
+                                           item.size() > 1 ? render(item.at(1)) : "");
+                    else if (item.is_object())
+                        slots.emplace_back(item.value("slot", item.value("name", std::string())),
+                                           render(item.contains("slot_desc")
+                                                      ? item.at("slot_desc")
+                                                      : item.value("desc", json(""))));
+                }
+            }
+        }
+        if (slots.empty())
+            throw std::invalid_argument("slot question requires a non-empty slots list");
+
+        planned_row row;
+        row.tag = id;
+        row.ids.push_back(id_ctx);
+        if (!text.empty()) {
+            row.ids.push_back(id_q_open);
+            const auto ids = back.tokenize(escape_markers(text), true);
+            row.ids.insert(row.ids.end(), ids.begin(), ids.end());
+            row.ids.push_back(id_q_close);
+        }
+        if (question.contains("history") && question.at("history").is_array()) {
+            std::string lines;
+            for (const auto & turn : question.at("history")) {
+                if (turn.is_array() && turn.size() >= 2)
+                    lines += (lines.empty() ? "" : "\n") + turn.at(0).get<std::string>() +
+                             ": " + render(turn.at(1));
+                else if (turn.is_object())
+                    lines += (lines.empty() ? "" : "\n") +
+                             turn.value("role", std::string()) + ": " +
+                             render(turn.contains("text") ? turn.at("text")
+                                                          : turn.value("content", json("")));
+            }
+            if (!lines.empty()) {
+                row.ids.push_back(id_s_open);
+                const auto ids = back.tokenize(escape_markers(lines), true);
+                row.ids.insert(row.ids.end(), ids.begin(), ids.end());
+                row.ids.push_back(id_s_close);
+            }
+        }
+        row.ids.push_back(id_c_open);
+        row.content_begin = (int) row.ids.size();
+        const auto content_ids = back.tokenize(escape_markers(content), true);
+        row.ids.insert(row.ids.end(), content_ids.begin(), content_ids.end());
+        row.content_end = (int) row.ids.size();
+        row.ids.push_back(id_c_close);
+
+        q.type = "slot";
+        for (const auto & [slot_name, desc] : slots) {
+            q.keys.push_back(slot_name);
+            row.ids.push_back(id_br_open);
+            const auto ids = back.tokenize(escape_markers(slot_query(content, slot_name, desc)), true);
+            row.ids.insert(row.ids.end(), ids.begin(), ids.end());
+            row.option_rel.push_back((int) row.ids.size());
+            row.ids.push_back(id_slot_decide);
+        }
+        if (row.ids.empty() || row.ids.back() != id_slot_decide)
+            throw std::invalid_argument("slot row must end with <slot_decide>");
+        row.n_options = (int) slots.size();
+        row.slot_task = true;
+        row.slot_rel = row.option_rel.empty() ? -1 : row.option_rel[0];
+        slot_names[id] = q.keys;
+        rows.push_back(std::move(row));
+        q.n_rows = 1;
+    }
+
+    std::vector<double> score_slot(const planned_row & row) const {
+        const int c0 = row.content_begin;
+        const int c1 = row.content_end;
+        std::vector<std::vector<int>> labels((size_t) row.n_options);
+        std::vector<double> existence((size_t) row.n_options, 0.0);
+
+        // The content hidden states are shared by every branch.
+        std::vector<std::vector<double>> content_h;
+        content_h.reserve((size_t) (c1 - c0));
+        for (int t = c0; t < c1; ++t) content_h.push_back(span_h.apply(back.embeddings_at(t)));
+
+        for (int k = 0; k < row.n_options; ++k) {
+            const std::vector<double> qv = span_q.apply(back.embeddings_at(row.option_rel[(size_t) k]));
+            double keep = 1.0;
+            for (const auto & hp : content_h) {
+                std::vector<double> inter((size_t) head_dim);
+                for (int d = 0; d < head_dim; ++d) {
+                    const double x = hp[(size_t) d] * qv[(size_t) d];
+                    // Exact GELU, matching torch.nn.functional.gelu (approximate='none').
+                    inter[(size_t) d] = 0.5 * x * (1.0 + std::erf(x / 1.4142135623730951));
+                }
+                std::vector<double> logits = span_out.apply(inter);
+                const int best = (int) (std::max_element(logits.begin(), logits.end()) - logits.begin());
+                labels[(size_t) k].push_back(best);
+                if (best == 2) keep *= 1.0 - softmax(logits, 1.0)[2];
+            }
+            existence[(size_t) k] = 1.0 - keep;
+        }
+
+        const auto names_it = slot_names.find(row.tag);
+        json slots = json::object();
+        for (int k = 0; k < row.n_options; ++k) {
+            json spans = json::array();
+            for (const auto & [start, end] : decode_bio(labels[(size_t) k])) {
+                spans.push_back({{"start", start}, {"end", end},
+                                 {"text", decode_span(row, c0 + start, c0 + end)}});
+            }
+            const std::string key = names_it == slot_names.end()
+                ? std::to_string(k) : names_it->second[(size_t) k];
+            slots[key] = spans;
+        }
+        slot_answers[row.tag] = {{"type", "slot"}, {"slots", std::move(slots)}};
+        return existence;
+    }
+
+    static std::vector<std::pair<int, int>> decode_bio(const std::vector<int> & labels) {
+        std::vector<std::pair<int, int>> spans;
+        int start = -1, end = -1;
+        for (int t = 0; t <= (int) labels.size(); ++t) {
+            const int label = t < (int) labels.size() ? labels[(size_t) t] : 2;
+            if (label != 1) {
+                if (start >= 0) spans.emplace_back(start, end);
+                start = (label == 0) ? t : -1;
+                end = (label == 0) ? t + 1 : -1;
+            } else if (start < 0) {
+                start = t;
+                end = t + 1;
+            } else {
+                end = t + 1;
+            }
+        }
+        return spans;
+    }
+
+    std::string decode_span(const planned_row & row, int begin, int end) const {
+        std::string text;
+        for (int i = begin; i < end; ++i) text += back.piece(row.ids[(size_t) i]);
+        // Token pieces usually carry the leading space of the word; trim the
+        // outer whitespace so the returned span reads like the source text.
+        const auto first = text.find_first_not_of(" \t");
+        const auto last = text.find_last_not_of(" \t");
+        return first == std::string::npos ? std::string()
+                                          : text.substr(first, last - first + 1);
+    }
+
+    static std::string slot_query(const std::string & content, const std::string & name,
+                                  const std::string & desc) {
+        std::string trimmed = desc;
+        const auto first = trimmed.find_first_not_of(" \t");
+        const auto last = trimmed.find_last_not_of(" \t");
+        trimmed = first == std::string::npos ? "" : trimmed.substr(first, last - first + 1);
+        const bool zh = std::any_of(content.begin(), content.end(), [](unsigned char c) {
+            return c >= 0xE4 && c <= 0xE9;
+        });
+        std::string text = zh ? "抽取槽位“" + name + "”。" + trimmed
+                              : "Extract the slot \"" + name + "\". " + trimmed;
+        // Python's _slot_query_text() strips the assembled string; the trailing
+        // space after the period would otherwise add an extra token (220).
+        const auto end = text.find_last_not_of(" \t");
+        return end == std::string::npos ? std::string() : text.substr(0, end + 1);
+    }
+
     runner & back;
     int head_dim = 0;
     double temperature = 1.0;
     double scale = 0.0;
     std::string name = "lingdt";
     linear query, key;
+    linear span_q, span_h, span_out;
+    bool has_span = false;
     int id_option = -1, id_option_close = -1, id_single_decide = -1;
+    int id_ctx = -1, id_q_open = -1, id_q_close = -1, id_s_open = -1, id_s_close = -1;
+    int id_c_open = -1, id_c_close = -1, id_br_open = -1, id_slot_decide = -1;
+    mutable std::map<std::string, json> slot_answers;
+    mutable std::map<std::string, std::vector<std::string>> slot_names;
 };
 
 } // namespace

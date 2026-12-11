@@ -55,6 +55,7 @@ public:
 
     std::vector<int32_t> tokenize(const std::string & text, bool parse_special = true) const;
     int single_token(const std::string & text) const;
+    std::string piece(int32_t token) const;
 
     // Decodes ids as one sequence. When embeddings are enabled every token is an
     // output; otherwise only logits_index is (pass -1 to skip). Positions are
