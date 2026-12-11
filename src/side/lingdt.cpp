@@ -1,6 +1,6 @@
-// LingDT-Decision-Fast-1.0 (BailingMoeV3 backbone). The decision head lives
-// beside the GGUF as float32 safetensors:
-//   decision_head.safetensors: query/key linear maps for choice, noul and score.
+// LingDT-Decision-Fast-1.0 (BailingMoeV3 backbone). The decision head is a
+// float32 safetensors file, decision_head.safetensors, with the query/key linear
+// maps for choice, noul and score.
 //
 //   choice / noul / score: h[<single_decide>] is the query, each
 //   h[</jev_option>] is a key, score = dot(q,k)/sqrt(dim)/temperature.
@@ -118,9 +118,22 @@ std::string option_text(const std::string & name, const json & desc) {
 
 class lingdt_profile final : public profile {
 public:
-    lingdt_profile(runner & backend, const json & config, const std::filesystem::path & head_dir)
+    lingdt_profile(runner & backend, const json & config,
+                   const std::filesystem::path & head_path)
         : back(backend) {
-        std::filesystem::path meta_path = head_dir / "decision_head.json";
+        // --head may name the decision_head.safetensors file, the head directory,
+        // or decision_head.json. The metadata falls back to --metadata.
+        std::filesystem::path weights_path, meta_path;
+        if (std::filesystem::is_directory(head_path)) {
+            weights_path = head_path / "decision_head.safetensors";
+            meta_path = head_path / "decision_head.json";
+        } else if (head_path.extension() == ".json") {
+            meta_path = head_path;
+            weights_path = head_path.parent_path() / "decision_head.safetensors";
+        } else {
+            weights_path = head_path;
+            meta_path = head_path.parent_path() / "decision_head.json";
+        }
         json meta = config;
         if (std::filesystem::exists(meta_path)) {
             std::ifstream stream(meta_path);
@@ -133,7 +146,7 @@ public:
         if (temperature <= 0) temperature = 1.0;
         scale = 1.0 / std::sqrt((double) head_dim);
 
-        const auto pointer = load_safetensors(head_dir / "decision_head.safetensors");
+        const auto pointer = load_safetensors(weights_path);
         query.load(pointer, "query", "decision_head");
         key.load(pointer, "key", "decision_head");
         for (const linear * layer : {&query, &key}) {
@@ -274,8 +287,8 @@ private:
 } // namespace
 
 std::unique_ptr<profile> make_lingdt_profile(runner & backend, const json & config,
-                                             const std::filesystem::path & head_dir) {
-    return std::make_unique<lingdt_profile>(backend, config, head_dir);
+                                             const std::filesystem::path & head_path) {
+    return std::make_unique<lingdt_profile>(backend, config, head_path);
 }
 
 } // namespace dohnuts::side

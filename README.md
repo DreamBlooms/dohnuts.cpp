@@ -276,8 +276,8 @@ Pass the matching model config as `--metadata`; the file names its own profile
 flag is needed.
 `--profile` overrides the file, and `dohnuts` is the default. `kev` and
 `neohorsejev` additionally need `--head`. `lingdt` needs `--head` to point at
-the model directory that holds `decision_head.json` and
-`decision_head.safetensors`. The `official` profile needs no
+`decision_head.safetensors`; a sibling `decision_head.json` is read when present,
+otherwise the `--metadata` config supplies the head sizes. The `official` profile needs no
 config file: a GGUF that carries the decision metadata is detected and run
 automatically (use `--profile official` to force it).
 
@@ -314,9 +314,9 @@ build/dohnuts-cli --model work/side/neohorsejev-4b-q8_0.gguf \
 build/dohnuts-cli --model work/side/JAD-S1-7B-A1B-v0.5-Q8_0.gguf \
   --metadata work/side/jad.json
 
-# lingdt: pointer head from the Hugging Face model directory
+# lingdt: pointer head shipped next to the GGUF
 build/dohnuts-cli --model work/side/lingdt-fast-1.0-q8_0.gguf \
-  --head work/lingdt-fast-1.0 --profile lingdt --metadata work/side/lingdt.json
+  --head work/side/decision_head.safetensors --profile lingdt --metadata work/side/lingdt.json
 ```
 
 The same flags run the larger sizes; only the GGUF, head, and config paths change.

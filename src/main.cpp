@@ -72,7 +72,7 @@ void usage() {
                  "The metadata file names its profile: dohnuts (default), decider, "
                  "thisthat, kev, tev1, jet, jpt, neohorsejev, jad, lingdt or official.\n"
                  "dohnuts needs --head head.f32; kev and neohorsejev need --head kev-head.f32; "
-                 "lingdt needs --head <dir with decision_head.safetensors>; "
+                 "lingdt needs --head <decision_head.safetensors>; "
                  "decider, thisthat, tev1, jet, jpt and jad need none.\n"
                  "official (Official SystemOne Support) reads the prompt template and decision "
                  "metadata from an official llama.cpp decision GGUF; --metadata is optional there.\n"
