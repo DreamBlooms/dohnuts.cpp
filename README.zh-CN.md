@@ -249,12 +249,16 @@ CLI 还可运行 `decider`、`thisthat`、`kev`、`tev1`、`jet`、`jpt`、`neoh
 传入对应模型的配置文件作为 `--metadata` 即可；配置文件自身声明了 profile
 （`"profile": "decider"`、`"profile": "thisthat"`、`"profile": "kev"`、
 `"profile": "tev1"`、`"profile": "jet"`、`"profile": "jpt"`、
-`"profile": "neohorsejev"`、`"profile": "jad"` 或 `"profile": "lingdt"`），无需额外开关。`--profile` 可覆盖文件中的声明，默认值为
-`dohnuts`。`kev`、`neohorsejev` 与 `lingdt` 还需额外传入 `--head`。`lingdt` 的 `--head`
-指向 `decision_head.safetensors`；同级存在 `decision_head.json` 时会读取，否则由
+`"profile": "neohorsejev"`、`"profile": "jad"` 或 `"profile": "lingdt"`），无需额外开关。
+
+`--profile` 可覆盖文件中的声明，默认值为
+`dohnuts`。`kev`、`neohorsejev` 与 `lingdt` 还需额外传入 `--head`。
+
+`lingdt` 的 `--head` 指向 `decision_head.safetensors`；同级存在 `decision_head.json` 时会读取，否则由
 `--metadata` 配置提供头尺寸。将 `span_head.safetensors` 放在决策头旁边即可启用 `slot`
-抽取；没有该文件时 slot 请求会给出明确错误。`official` 无需配置文件：
-带有决策元数据的 GGUF 会被自动识别并运行（可用 `--profile official` 强制指定）。
+抽取；没有该文件时 slot 请求会给出明确错误。
+
+`official` 无需配置文件：带有决策元数据的 GGUF 会被自动识别并运行（可用 `--profile official` 强制指定）。
 
 ```sh
 # decider：无需打分头，温度来自 decider.json
