@@ -105,6 +105,7 @@ side_engine::side_engine(const side_options & options) : p(std::make_unique<impl
     }
 #endif
     ropts.embeddings = p->kind == model_profile::kev || p->kind == model_profile::neohorsejev
+        || p->kind == model_profile::lingdt
         || (p->kind == model_profile::official
             && (decision_type == "kev" || decision_type == "laya"));
     // official may point at a diffusion decision model too; the runner keeps the
@@ -132,6 +133,9 @@ side_engine::side_engine(const side_options & options) : p(std::make_unique<impl
 
     if (p->kind == model_profile::jad) {
         p->handler = side::make_jad_profile(*p->backend, config);
+    } else if (p->kind == model_profile::lingdt) {
+        if (options.head.empty()) throw std::runtime_error("LingDT requires --head <head-dir>");
+        p->handler = side::make_lingdt_profile(*p->backend, config, options.head);
     } else if (p->kind == model_profile::kev) {
         if (options.head.empty()) throw std::runtime_error("Kev requires --head");
         p->handler = side::make_kev_profile(*p->backend, config, options.head);
@@ -191,8 +195,9 @@ json side_engine::predict(const json & requests, bool raw) const {
         int input_tokens = 0;
 
         // --shared-prefix: decode the request's rows in one multi-sequence batch
-        // (any non-diffusion profile). Falls back to per-row decode otherwise.
-        bool batching = p->shared_prefix && rows.size() > 1 && p->kind != model_profile::jad;
+        // (jad and lingdt are decoded per row). Falls back otherwise.
+        bool batching = p->shared_prefix && rows.size() > 1 && p->kind != model_profile::jad
+            && p->kind != model_profile::lingdt;
         if (batching) {
             const size_t shared = common_prefix(rows);
             size_t total = shared;

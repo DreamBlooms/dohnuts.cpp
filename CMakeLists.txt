@@ -86,6 +86,7 @@ add_executable(dohnuts-cli
     src/side/jpt.cpp
     src/side/neohorsejev.cpp
     src/side/jad.cpp
+    src/side/lingdt.cpp
     src/http.cpp
 )
 if(DOHNUTS_DECISION_INTEROP)

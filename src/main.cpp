@@ -70,8 +70,9 @@ void usage() {
                  "       dohnuts-cli --list-devices\n"
                  "\n"
                  "The metadata file names its profile: dohnuts (default), decider, "
-                 "thisthat, kev, tev1, jet, jpt, neohorsejev, jad or official.\n"
+                 "thisthat, kev, tev1, jet, jpt, neohorsejev, jad, lingdt or official.\n"
                  "dohnuts needs --head head.f32; kev and neohorsejev need --head kev-head.f32; "
+                 "lingdt needs --head <dir with decision_head.safetensors>; "
                  "decider, thisthat, tev1, jet, jpt and jad need none.\n"
                  "official (Official SystemOne Support) reads the prompt template and decision "
                  "metadata from an official llama.cpp decision GGUF; --metadata is optional there.\n"
@@ -169,7 +170,8 @@ int main(int argc, char ** argv) {
 
         if (profile != dohnuts::model_profile::dohnuts) {
             const bool needs_head = profile == dohnuts::model_profile::kev
-                                 || profile == dohnuts::model_profile::neohorsejev;
+                                 || profile == dohnuts::model_profile::neohorsejev
+                                 || profile == dohnuts::model_profile::lingdt;
             if (needs_head && opts.head.empty()) {
                 std::cerr << "error: " << profile_name << " requires --head\n";
                 return 2;

@@ -89,5 +89,7 @@ std::unique_ptr<profile> make_neohorsejev_profile(runner & backend, const json &
 std::unique_ptr<profile> make_kev_profile(runner & backend, const json & config,
                                           const std::filesystem::path & head_path);
 std::unique_ptr<profile> make_jad_profile(runner & backend, const json & config);
+std::unique_ptr<profile> make_lingdt_profile(runner & backend, const json & config,
+                                             const std::filesystem::path & head_dir);
 
 } // namespace dohnuts::side
