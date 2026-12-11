@@ -333,10 +333,13 @@ token offsets in the content window; `text` is the source span:
 
 ```json
 {"model":"lingdt",
- "answers":{"extract":{"type":"slot","confidence":1.0,
+ "answers":{"extract":{"type":"slot",
    "slots":{"date":[{"start":4,"end":5,"text":"Friday"}]}}},
  "usage":{"input_tokens":27,"images":0}}
 ```
+
+Slot answers carry no `confidence`: the reference defines no slot-level score,
+so rank or filter the spans yourself.
 
 `slots` also accepts `(name, description)` pairs and objects with `slot` /
 `slot_desc`, and `history` / `question` may be supplied as in the upstream

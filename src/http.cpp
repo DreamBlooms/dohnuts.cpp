@@ -250,7 +250,10 @@ struct http_server::impl {
             if (!instruction.is_null() && !instruction.is_string() && !instruction.is_structured())
                 throw std::invalid_argument("instructions must be a string, object or array");
             const auto type = definition.at("type").get<std::string>();
-            if (type != "choice" && type != "score" && type != "noul")
+            // "slot" span extraction is a lingdt-only question type; reject it
+            // for the decision-only profiles instead of failing inside the profile.
+            const bool slot_ok = type == "slot" && options.model == "lingdt";
+            if (type != "choice" && type != "score" && type != "noul" && !slot_ok)
                 throw std::invalid_argument("Unsupported question type: " + type);
         }
     }

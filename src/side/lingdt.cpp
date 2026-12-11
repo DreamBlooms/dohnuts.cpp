@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <fstream>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -236,13 +237,10 @@ public:
         return softmax(raw, 1.0);
     }
 
-    json answer(const planned_question & q, const std::vector<double> & p) const override {
+    json answer(const planned_question & q, const std::vector<double> &) const override {
         if (q.type != "slot") return json();
         const auto it = slot_answers.find(q.id);
-        if (it == slot_answers.end()) return json();
-        json answer = it->second;
-        answer["confidence"] = rounded(entropy_confidence(p));
-        return answer;
+        return it == slot_answers.end() ? json() : it->second;
     }
 
     json native(const planned_question & q, const std::vector<double> &,
@@ -357,6 +355,17 @@ private:
                 }
             }
         }
+        // The reference drops empty and duplicate names before building branches.
+        {
+            std::set<std::string> seen;
+            std::vector<std::pair<std::string, std::string>> unique;
+            unique.reserve(slots.size());
+            for (auto & slot : slots) {
+                if (slot.first.empty() || !seen.insert(slot.first).second) continue;
+                unique.push_back(std::move(slot));
+            }
+            slots = std::move(unique);
+        }
         if (slots.empty())
             throw std::invalid_argument("slot question requires a non-empty slots list");
         if (slots.size() > 1 && !allow_multi_slot)
@@ -395,6 +404,9 @@ private:
         row.ids.push_back(id_c_open);
         row.content_begin = (int) row.ids.size();
         const auto content_ids = back.tokenize(escape_markers(content), true);
+        // The reference's content window is [c0, c1) and must be non-empty.
+        if (content_ids.empty())
+            throw std::invalid_argument("slot content must not be empty");
         row.ids.insert(row.ids.end(), content_ids.begin(), content_ids.end());
         row.content_end = (int) row.ids.size();
         row.ids.push_back(id_c_close);
@@ -422,7 +434,6 @@ private:
         const int c0 = row.content_begin;
         const int c1 = row.content_end;
         std::vector<std::vector<int>> labels((size_t) row.n_options);
-        std::vector<double> existence((size_t) row.n_options, 0.0);
 
         // The content hidden states are shared by every branch.
         std::vector<std::vector<double>> content_h;
@@ -431,7 +442,6 @@ private:
 
         for (int k = 0; k < row.n_options; ++k) {
             const std::vector<double> qv = span_q.apply(back.embeddings_at(row.option_rel[(size_t) k]));
-            double keep = 1.0;
             for (const auto & hp : content_h) {
                 std::vector<double> inter((size_t) head_dim);
                 for (int d = 0; d < head_dim; ++d) {
@@ -442,9 +452,7 @@ private:
                 std::vector<double> logits = span_out.apply(inter);
                 const int best = (int) (std::max_element(logits.begin(), logits.end()) - logits.begin());
                 labels[(size_t) k].push_back(best);
-                if (best == 2) keep *= 1.0 - softmax(logits, 1.0)[2];
             }
-            existence[(size_t) k] = 1.0 - keep;
         }
 
         const auto names_it = slot_names.find(row.tag);
@@ -460,7 +468,9 @@ private:
             slots[key] = spans;
         }
         slot_answers[row.tag] = {{"type", "slot"}, {"slots", std::move(slots)}};
-        return existence;
+        // The reference exposes no slot-level score, so there is no probability
+        // vector to carry into answer().
+        return {};
     }
 
     static std::vector<std::pair<int, int>> decode_bio(const std::vector<int> & labels) {
@@ -493,15 +503,58 @@ private:
                                           : text.substr(first, last - first + 1);
     }
 
+    // Python's _slot_query_text() tests the decoded characters against the CJK
+    // block U+4E00..U+9FFF. Decoding the UTF-8 here keeps the same decision for
+    // text that mixes CJK with other multi-byte characters.
+    static bool has_cjk(const std::string & text) {
+        size_t i = 0;
+        while (i < text.size()) {
+            const unsigned char lead = (unsigned char) text[i];
+            size_t len = 0;
+            uint32_t cp = 0;
+            if (lead < 0x80) {
+                len = 1;
+                cp = lead;
+            } else if ((lead & 0xE0) == 0xC0) {
+                len = 2;
+                cp = lead & 0x1F;
+            } else if ((lead & 0xF0) == 0xE0) {
+                len = 3;
+                cp = lead & 0x0F;
+            } else if ((lead & 0xF8) == 0xF0) {
+                len = 4;
+                cp = lead & 0x07;
+            } else {
+                ++i;
+                continue;
+            }
+            if (i + len > text.size()) break;
+            bool valid = true;
+            for (size_t j = 1; j < len; ++j) {
+                const unsigned char next = (unsigned char) text[i + j];
+                if ((next & 0xC0) != 0x80) {
+                    valid = false;
+                    break;
+                }
+                cp = (cp << 6) | (next & 0x3F);
+            }
+            if (!valid) {
+                ++i;
+                continue;
+            }
+            if (cp >= 0x4E00 && cp <= 0x9FFF) return true;
+            i += len;
+        }
+        return false;
+    }
+
     static std::string slot_query(const std::string & content, const std::string & name,
                                   const std::string & desc) {
         std::string trimmed = desc;
         const auto first = trimmed.find_first_not_of(" \t");
         const auto last = trimmed.find_last_not_of(" \t");
         trimmed = first == std::string::npos ? "" : trimmed.substr(first, last - first + 1);
-        const bool zh = std::any_of(content.begin(), content.end(), [](unsigned char c) {
-            return c >= 0xE4 && c <= 0xE9;
-        });
+        const bool zh = has_cjk(content);
         std::string text = zh ? "抽取槽位“" + name + "”。" + trimmed
                               : "Extract the slot \"" + name + "\". " + trimmed;
         // Python's _slot_query_text() strips the assembled string; the trailing

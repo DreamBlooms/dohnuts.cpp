@@ -306,10 +306,12 @@ build/dohnuts-cli --model work/side/lingdt-fast-1.0-q8_0.gguf \
 
 ```json
 {"model":"lingdt",
- "answers":{"extract":{"type":"slot","confidence":1.0,
+ "answers":{"extract":{"type":"slot",
    "slots":{"date":[{"start":4,"end":5,"text":"Friday"}]}}},
  "usage":{"input_tokens":27,"images":0}}
 ```
+
+slot 回答不带 `confidence`：上游参考实现没有定义槽位级分数，请自行对 span 排序或过滤。
 
 `slots` 也接受 `(name, description)` 对和 `{"slot","slot_desc"}` 对象，`question` /
 `history` 沿用上游 slot 协议。
