@@ -260,7 +260,7 @@ when it is used).
 | --- | --- | --- | --- | --- |
 | `official` | official llama.cpp decision GGUFs (`lev`, `kev`, `nimble`, ...) | prompt from the GGUF `systemone` template, readout by `<arch>.decision.type` | official llama.cpp | official GGUFs |
 | `jad` | [JAD-S1-7B-A1B-v0.5](https://huggingface.co/DreamBlooms/JAD-S1-7B-A1B-v0.5) | LM head restricted to the option letters at a single mask slot in the assistant turn (LLaDA-MoE masked diffusion) | LoRA merged | [7b-A1b(v0.5)](https://huggingface.co/DreamBlooms/JAD-S1-7B-A1B-v0.5-GGUF) |
-| `lingdt` | [LingDT-Decision-Fast-1.0](https://huggingface.co/antdigital-ai/LingDT-Decision-Fast-1.0) | pointer head for `choice` / `noul` / `score` (BailingMoeV3) | full fine-tune + float32 decision head | convert with `convert_hf_to_gguf.py` |
+| `lingdt` | [LingDT-Decision-Fast-1.0](https://huggingface.co/antdigital-ai/LingDT-Decision-Fast-1.0) | pointer head for `choice` / `noul` / `score` (BailingMoeV3) | full fine-tune + float32 decision head | [GGUF](https://huggingface.co/DreamBlooms/LingDT-Decision-Fast-1.0-GGUF) |
 | `decider` | [decider-0.8b](https://huggingface.co/Mapika/decider-0.8b), [decider-2b](https://huggingface.co/Mapika/decider-2b) | LM head restricted to the option letters at an `Answer: (` slot | full fine-tune | [0.8b](https://huggingface.co/DreamBlooms/decider-0.8b-GGUF), [2b](https://huggingface.co/DreamBlooms/decider-2b-GGUF) |
 | `tev1` | [Tev1-0.8B-experimental](https://huggingface.co/togethercomputer/Tev1-0.8B-experimental) | LM head restricted to the option letters after the chat decision prompt | full fine-tune | [0.8b](https://huggingface.co/DreamBlooms/Tev1-0.8B-experimental-GGUF) |
 | `jet` | [jet](https://huggingface.co/michaljach/jet) | LM head restricted to the option labels after the chat decision prompt, one temperature per question type | full fine-tune | [4b](https://huggingface.co/DreamBlooms/jet-GGUF) |
@@ -315,7 +315,7 @@ build/dohnuts-cli --model work/side/JAD-S1-7B-A1B-v0.5-Q8_0.gguf \
   --metadata work/side/jad.json
 
 # lingdt: pointer head from the Hugging Face model directory
-build/dohnuts-cli --model work/side/lingdt-fast-1.0-f16.gguf \
+build/dohnuts-cli --model work/side/lingdt-fast-1.0-q8_0.gguf \
   --head work/lingdt-fast-1.0 --profile lingdt --metadata work/side/lingdt.json
 ```
 
